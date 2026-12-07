@@ -13,3 +13,12 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+venv/
+*.npy
+*.task
+*.mp4
+*.zip*
+*.pt
+models/
+__pycache__/
