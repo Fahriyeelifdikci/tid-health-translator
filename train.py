@@ -1,23 +1,12 @@
 import argparse
 import json
 import os
-import numpy as np
+import time
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 from data import build_arrays
-
-
-class LSTMModel(nn.Module):
-    def __init__(self, n_in=225, hidden=128, n_cls=48):
-        super().__init__()
-        self.lstm = nn.LSTM(n_in, hidden, num_layers=2, batch_first=True, dropout=0.3)
-        self.drop = nn.Dropout(0.3)
-        self.fc = nn.Linear(hidden, n_cls)
-
-    def forward(self, x):                 # x: (batch, 48, 225)
-        _, (h, _) = self.lstm(x)          # h: son kare sonrası hafıza
-        return self.fc(self.drop(h[-1]))  # (batch, sınıf sayısı) puanlar
+from models import MODELS
 
 
 def accuracy(model, loader):
@@ -32,6 +21,7 @@ def accuracy(model, loader):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--model", choices=MODELS.keys(), default="lstm")
     ap.add_argument("--epochs", type=int, default=40)
     args = ap.parse_args()
     torch.manual_seed(42)
@@ -42,11 +32,16 @@ def main():
         return DataLoader(ds, batch_size=64, shuffle=shuffle)
     train_dl, val_dl, test_dl = loader("train", True), loader("val", False), loader("test", False)
 
-    model = LSTMModel(n_cls=len(classes))
+    model = MODELS[args.model](n_cls=len(classes))
+    n_params = sum(p.numel() for p in model.parameters())
+    print(f"Model: {args.model} | parametre sayısı: {n_params:,}")
+
     opt = torch.optim.Adam(model.parameters(), lr=1e-3)
     loss_fn = nn.CrossEntropyLoss()
     os.makedirs("models", exist_ok=True)
-    best = 0.0
+    os.makedirs("results", exist_ok=True)
+    ckpt = f"models/{args.model}_best.pt"
+    best, history, start = 0.0, [], time.time()
 
     for ep in range(1, args.epochs + 1):
         model.train()
@@ -57,16 +52,23 @@ def main():
             loss.backward()
             opt.step()
             total_loss += loss.item() * len(yb)
-        tr_acc, va_acc = accuracy(model, train_dl), accuracy(model, val_dl)
-        print(f"Epoch {ep:2d} | kayıp {total_loss / split['train'].sum():.3f} | "
-              f"eğitim %{tr_acc*100:.1f} | doğrulama %{va_acc*100:.1f}")
-        if va_acc > best:
-            best = va_acc
-            torch.save(model.state_dict(), "models/lstm_best.pt")
+        tr, va = accuracy(model, train_dl), accuracy(model, val_dl)
+        loss_avg = total_loss / split["train"].sum()
+        history.append({"epoch": ep, "loss": loss_avg, "train": tr, "val": va})
+        print(f"Epoch {ep:2d} | kayıp {loss_avg:.3f} | eğitim %{tr*100:.1f} | doğrulama %{va*100:.1f}")
+        if va > best:
+            best = va
+            torch.save(model.state_dict(), ckpt)
 
-    model.load_state_dict(torch.load("models/lstm_best.pt"))
-    print(f"\nEn iyi doğrulama: %{best*100:.1f} | TEST (hiç görülmemiş kişiler): %{accuracy(model, test_dl)*100:.1f}")
+    model.load_state_dict(torch.load(ckpt))
+    test = accuracy(model, test_dl)
+    minutes = (time.time() - start) / 60
+    print(f"\nEn iyi doğrulama: %{best*100:.1f} | TEST: %{test*100:.1f} | süre: {minutes:.1f} dk")
+
     json.dump(classes, open("models/classes.json", "w"))
+    json.dump({"model": args.model, "params": n_params, "best_val": best, "test": test,
+               "minutes": minutes, "n_train": int(split["train"].sum()), "history": history},
+              open(f"results/{args.model}.json", "w"), indent=2)
 
 
 if __name__ == "__main__":
