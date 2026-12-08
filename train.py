@@ -15,7 +15,7 @@ def augment(x):
     B, T, _ = x.shape
     p = x.view(B, T, 75, 3)
     xy = p[..., :2]
-    found = (xy != 0).any(-1, keepdim=True)            # bulunamayan noktalar sıfır kalsın
+    found = (xy != 0).any(-1, keepdim=True)
     ang = (torch.rand(B, 1, 1) - 0.5) * 2 * math.radians(10)
     scale = 0.9 + 0.2 * torch.rand(B, 1, 1)
     shift = (torch.rand(B, 1, 1, 2) - 0.5) * 0.1
@@ -42,10 +42,11 @@ def main():
     ap.add_argument("--model", choices=MODELS.keys(), default="lstm")
     ap.add_argument("--epochs", type=int, default=40)
     ap.add_argument("--aug", action="store_true")
+    ap.add_argument("--unknown", action="store_true")
     args = ap.parse_args()
     torch.manual_seed(42)
 
-    X, y, split, classes = build_arrays()
+    X, y, split, classes = build_arrays(unknown=args.unknown)
     def loader(k, shuffle):
         ds = TensorDataset(torch.from_numpy(X[split[k]]), torch.from_numpy(y[split[k]]).long())
         return DataLoader(ds, batch_size=64, shuffle=shuffle)
@@ -53,22 +54,22 @@ def main():
 
     model = MODELS[args.model](n_cls=len(classes))
     n_params = sum(p.numel() for p in model.parameters())
-    name = args.model + ("_aug" if args.aug else "")                       
+    name = args.model + ("_aug" if args.aug else "") + ("_unk" if args.unknown else "")
     print(f"Model: {name} | parametre sayısı: {n_params:,}")
 
     opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
     loss_fn = nn.CrossEntropyLoss(label_smoothing=0.1 if args.aug else 0.0)
-    os.makedirs("models", exist_ok=True)                                    
+    os.makedirs("models", exist_ok=True)
     os.makedirs("results", exist_ok=True)
-    ckpt = f"models/{name}_best.pt"                                         
+    ckpt = f"models/{name}_best.pt"
     best, history, start = 0.0, [], time.time()
 
     for ep in range(1, args.epochs + 1):
         model.train()
         total_loss = 0.0
         for xb, yb in train_dl:
-            if args.aug:                                                    
-                xb = augment(xb)                                           
+            if args.aug:
+                xb = augment(xb)
             opt.zero_grad()
             loss = loss_fn(model(xb), yb)
             loss.backward()
@@ -87,10 +88,10 @@ def main():
     minutes = (time.time() - start) / 60
     print(f"\nEn iyi doğrulama: %{best*100:.1f} | TEST: %{test*100:.1f} | süre: {minutes:.1f} dk")
 
-    json.dump(classes, open("models/classes.json", "w"))
-    json.dump({"model": name, "params": n_params, "best_val": best, "test": test,  
+    json.dump(classes, open(f"models/{name}_classes.json", "w"))
+    json.dump({"model": name, "params": n_params, "best_val": best, "test": test,
                "minutes": minutes, "n_train": int(split["train"].sum()), "history": history},
-              open(f"results/{name}.json", "w"), indent=2)                          
+              open(f"results/{name}.json", "w"), indent=2)
 
 
 if __name__ == "__main__":

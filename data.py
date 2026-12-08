@@ -4,8 +4,10 @@ import random
 import numpy as np
 
 KP_DIR = r"C:\tid-veri\autsl\keypoints"
+KP_UNK_DIR = r"C:\tid-veri\autsl\keypoints_unknown"
 LABELS_CSV = r"C:\tid-veri\autsl\train\train_labels.csv"
-T = 48  # her video 48 kareye örneklenecek
+T = 48          # her video 48 kareye örneklenecek
+UNKNOWN = -1    # "bilinmeyen" sınıfının etiketi
 
 
 def load_labels():
@@ -16,6 +18,14 @@ def load_labels():
             if len(p) >= 2 and p[1].strip().isdigit():
                 labels[p[0].strip()] = int(p[1])
     return labels
+
+
+def unknown_class_split(n_holdout=36, seed=0):
+    """Kullanmadığımız 176 işareti: (eğitimde 'bilinmeyen' olacaklar, testte saklananlar)."""
+    from glosses import GLOSS
+    others = sorted(set(range(226)) - set(GLOSS))
+    random.Random(seed).shuffle(others)
+    return set(others[n_holdout:]), set(others[:n_holdout])
 
 
 def normalize(seq):
@@ -36,21 +46,31 @@ def resample(seq, t=T):
     return seq[idx]
 
 
-def build_arrays(seed=42):
+def build_arrays(seed=42, unknown=False):
     labels = load_labels()
+    files = [(f, False) for f in glob.glob(os.path.join(KP_DIR, "*.npy"))]
+    if unknown:
+        unk_train, _ = unknown_class_split()
+        files += [(f, True) for f in glob.glob(os.path.join(KP_UNK_DIR, "*.npy"))]
+
     X, y, signers = [], [], []
-    for f in glob.glob(os.path.join(KP_DIR, "*.npy")):
+    for f, is_unk in files:
         name = os.path.splitext(os.path.basename(f))[0]
         if name not in labels:
             continue
+        lab = labels[name]
+        if is_unk:
+            if lab not in unk_train:
+                continue          # saklı işaretler eğitime girmez
+            lab = UNKNOWN
         seq = np.load(f)
         X.append(resample(normalize(seq)))
-        y.append(labels[name])
+        y.append(lab)
         signers.append(int(name.split("_")[0].replace("signer", "")))
 
     X = np.stack(X).astype(np.float32)
     classes = sorted(set(y))
-    to_idx = {c: i for i, c in enumerate(classes)}   # AUTSL no → 0..47
+    to_idx = {c: i for i, c in enumerate(classes)}   # AUTSL no → 0..N-1
     y = np.array([to_idx[c] for c in y])
     signers = np.array(signers)
 

@@ -1,0 +1,16 @@
+{
+  "transformer_aug": {
+    "A_dogru_kabul": 0.6743119266055045,
+    "A_yanlis_kabul": 0.06422018348623854,
+    "A_reddedilen": 0.26146788990825687,
+    "B_reddedilen": 0.6805555555555556,
+    "B_yanlis_kabul": 0.3194444444444444
+  },
+  "transformer_aug_unk": {
+    "A_dogru_kabul": 0.6169724770642202,
+    "A_yanlis_kabul": 0.05389908256880734,
+    "A_reddedilen": 0.3291284403669725,
+    "B_reddedilen": 0.7638888888888888,
+    "B_yanlis_kabul": 0.2361111111111111
+  }
+}

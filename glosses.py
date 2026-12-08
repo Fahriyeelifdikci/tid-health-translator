@@ -10,3 +10,4 @@ GLOSS = {
     94: "İÇMEK", 217: "YEMEK", 200: "TUVALET", 112: "KİMLİK", 172: "ŞEKER",
     204: "VAR", 220: "YOK",
 }
+GLOSS[-1] = "BİLİNMEYEN"

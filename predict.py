@@ -1,9 +1,9 @@
 import os
 os.environ["GLOG_minloglevel"] = "2"
+
 import argparse
 import glob
 import json
-import os
 import random
 import numpy as np
 import torch
@@ -12,11 +12,12 @@ from extract_keypoints import extract, VIDEO_DIR
 from models import MODELS
 from glosses import GLOSS
 
-THRESHOLD = 0.65   # model bundan az eminse "anlaşılamadı" der
+THRESHOLD = 0.65
 
 
-def load_model(name="transformer_aug"):
-    classes = json.load(open("models/classes.json"))
+def load_model(name="transformer_aug_unk"):
+    path = f"models/{name}_classes.json"
+    classes = json.load(open(path if os.path.exists(path) else "models/classes.json"))
     model = MODELS[name.split("_")[0]](n_cls=len(classes))
     model.load_state_dict(torch.load(f"models/{name}_best.pt"))
     model.eval()
@@ -24,7 +25,6 @@ def load_model(name="transformer_aug"):
 
 
 def predict_keypoints(model, classes, seq, k=3):
-    """(kare, 225) keypoint dizisinden en olası k işareti döndürür."""
     x = torch.from_numpy(resample(normalize(seq)).astype(np.float32))[None]
     with torch.no_grad():
         prob = torch.softmax(model(x), dim=1)[0]
@@ -38,7 +38,6 @@ def predict_video(model, classes, path, k=3):
 
 
 def test_signers(seed=42):
-    """data.py ile aynı mantıkla test setindeki kişileri bulur."""
     names = [os.path.basename(f)[:-4] for f in glob.glob(os.path.join(KP_DIR, "*.npy"))]
     ids = sorted({int(n.split("_")[0].replace("signer", "")) for n in names})
     random.Random(seed).shuffle(ids)
@@ -60,22 +59,23 @@ def demo(model, classes, words):
         mark = "✓" if g == w else "✗"
         others = ", ".join(f"{a} %{b*100:.0f}" for a, b in top[1:])
         print(f"{w:14s} → {g:14s} %{p*100:3.0f} {mark}   (sonrakiler: {others})   [{name}]")
-        result.append(g if p >= THRESHOLD else None)
+        result.append(g if p >= THRESHOLD and g != "BİLİNMEYEN" else None)
     return result
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--words", default="BEBEK,HASTA,DOKTOR,NEREDE")
+    ap.add_argument("--model", default="transformer_aug_unk")
     args = ap.parse_args()
 
-    model, classes = load_model()
+    model, classes = load_model(args.model)
     words = [w.strip().upper() for w in args.words.split(",")]
     print(f"\nTest kişilerinden gerçek videolar seçiliyor: {words}\n")
     glosses = demo(model, classes, words)
 
     if None in glosses:
-        print("\n⚠️ Bazı işaretler anlaşılamadı (güven < %50), tekrar yapılmalı.")
+        print("\n⚠️ Bazı işaretler anlaşılamadı ya da sistemde yok, tekrar yapılmalı.")
         return
     from llm import gloss_to_sentence
     print(f"\nİşaretler: {' '.join(glosses)}")
