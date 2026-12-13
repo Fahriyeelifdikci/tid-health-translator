@@ -1,6 +1,8 @@
 import os
 import tempfile
+import traceback
 from fastapi import FastAPI, File, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from predict import load_model, predict_video, THRESHOLD
 from llm import gloss_to_sentence
@@ -22,6 +24,10 @@ class AgentState(BaseModel):
     rejected: list[str] = []
 
 
+def error(msg, code=503):
+    return JSONResponse(status_code=code, content={"mesaj": msg})
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "esik": THRESHOLD}
@@ -35,6 +41,9 @@ async def predict(video: UploadFile = File(...)):
         path = f.name
     try:
         top = predict_video(model, classes, path, k=3)
+    except Exception:
+        traceback.print_exc()
+        return error("Video işlenemedi. Farklı bir video deneyin.", 500)
     finally:
         os.remove(path)
 
@@ -53,25 +62,34 @@ async def predict(video: UploadFile = File(...)):
 
 @app.post("/sentence")
 def sentence(body: Glosses):
-    return {"cumle": gloss_to_sentence(body.glosses)}
+    for _ in range(2):
+        try:
+            return {"cumle": gloss_to_sentence(body.glosses)}
+        except Exception:
+            traceback.print_exc()
+    return error("Cümle oluşturulamadı (dil modeline ulaşılamadı). Birkaç saniye sonra tekrar deneyin.")
 
 
 @app.post("/agent")
 def agent_step(state: AgentState):
     rejected = list(state.rejected)
     for _ in range(4):
-        d = decide(state.sentences, state.qa, rejected)
+        try:
+            d = decide(state.sentences, state.qa, rejected)
+        except Exception:
+            traceback.print_exc()          # hatanın sebebini terminale yaz
+            continue
         if d.get("action") == "ask":
             q = d.get("question", "")
             if len(state.qa) >= MAX_QUESTIONS:
-                continue                      # soru hakkı bitti → not yazmasını iste
+                continue
             if not is_yes_no(q):
-                rejected.append(q)            # guardrail: evet/hayır sorusu değil
+                rejected.append(q)
                 continue
         d["reddedilen_sorular"] = rejected
         return d
 
-    # Yedek: agent geçerli bir çıktı üretemezse
+    # Yedek not: agent geçerli bir çıktı üretemezse
     return {
         "action": "note",
         "note": {

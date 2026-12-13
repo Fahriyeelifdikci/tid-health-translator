@@ -67,13 +67,18 @@
     const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
         ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+    async function readJson(res) {
+        try { return await res.json(); }
+        catch { return { mesaj: "Sunucu hatası. Lütfen tekrar deneyin." }; }
+    }
+
     async function postJson(url, body) {
         const res = await fetch(url, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body)
         });
-        return { ok: res.ok, data: await res.json() };
+        return { ok: res.ok, data: await readJson(res) };
     }
 
     // ---- Ekranı güncelleyen fonksiyonlar ----
@@ -130,7 +135,7 @@
         const fd = new FormData();
         fd.append("video", file);
         const res = await fetch("/api/predict", { method: "POST", body: fd });
-        const d = await res.json();
+        const d = await readJson(res);
 
         if (!res.ok) {
             out.innerHTML = `<div class='alert alert-danger'>${esc(d.mesaj ?? "Bir hata oluştu.")}</div>`;
