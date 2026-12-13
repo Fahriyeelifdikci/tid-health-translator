@@ -12,7 +12,7 @@ from extract_keypoints import extract, VIDEO_DIR
 from models import MODELS
 from glosses import GLOSS
 
-THRESHOLD = 0.65
+THRESHOLD = 0.45
 
 
 def load_model(name="transformer_aug_unk"):

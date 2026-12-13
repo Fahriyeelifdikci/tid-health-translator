@@ -4,10 +4,12 @@ from fastapi import FastAPI, File, UploadFile
 from pydantic import BaseModel
 from predict import load_model, predict_video, THRESHOLD
 from llm import gloss_to_sentence
-from agent import decide
+from agent import decide, is_yes_no
 
 app = FastAPI(title="TİD Sağlık Çevirmeni API")
 model, classes = load_model("transformer_aug_unk")
+
+MAX_QUESTIONS = 3
 
 
 class Glosses(BaseModel):
@@ -56,4 +58,29 @@ def sentence(body: Glosses):
 
 @app.post("/agent")
 def agent_step(state: AgentState):
-    return decide(state.sentences, state.qa, state.rejected)
+    rejected = list(state.rejected)
+    for _ in range(4):
+        d = decide(state.sentences, state.qa, rejected)
+        if d.get("action") == "ask":
+            q = d.get("question", "")
+            if len(state.qa) >= MAX_QUESTIONS:
+                continue                      # soru hakkı bitti → not yazmasını iste
+            if not is_yes_no(q):
+                rejected.append(q)            # guardrail: evet/hayır sorusu değil
+                continue
+        d["reddedilen_sorular"] = rejected
+        return d
+
+    # Yedek: agent geçerli bir çıktı üretemezse
+    return {
+        "action": "note",
+        "note": {
+            "hasta": "belirtilmedi",
+            "talep_veya_durum": " / ".join(state.sentences),
+            "sure": "belirtilmedi",
+            "ek_bilgiler": [f"{x.get('soru')} → {x.get('cevap')}" for x in state.qa],
+            "belirsizlikler": ["Asistan geçerli bir not üretemedi; kaynak cümlelere bakınız."],
+            "kaynak_cumleler": state.sentences,
+        },
+        "reddedilen_sorular": rejected,
+    }

@@ -22,3 +22,6 @@ venv/
 *.pt
 models/
 __pycache__/
+
+bin/
+obj/
